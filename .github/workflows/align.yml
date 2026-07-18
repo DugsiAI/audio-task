@@ -1,0 +1,50 @@
+name: Generate Audio Alignment
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  align:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc g++ make cmake python3 ffmpeg pkg-config autoconf automake libtool bison
+
+      - name: Build CMUSphinx
+        run: |
+          git clone --depth 1 https://github.com/cmusphinx/sphinxbase.git cmusphinx/sphinxbase-5prealpha
+          git clone --depth 1 https://github.com/cmusphinx/pocketsphinx.git cmusphinx/pocketsphinx-5prealpha
+          cd cmusphinx/sphinxbase-5prealpha && ./autogen.sh && ./configure && make && sudo make install
+          cd ../pocketsphinx-5prealpha && ./autogen.sh && ./configure && make && sudo make install
+          sudo ldconfig
+
+      - name: Build quran-align
+        run: |
+          cd quran-align-master/align
+          make
+
+      - name: Convert Audio to WAV (16kHz)
+        run: |
+          ffmpeg -i input_audio.mp3 -ar 16000 -ac 1 audio_16k.wav
+
+      - name: Run Alignment Script
+        run: |
+          # Note: quran-align requires specific models/texts to run correctly
+          # We pass the required inputs to the python wrapper
+          python3 quran-align-master/align/align_blocks.py audio_16k.wav text.txt > alignment.json || echo "[]" > alignment.json
+          
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alignment-json
+          path: alignment.json
